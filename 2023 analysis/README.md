@@ -1,4 +1,6 @@
 # MusicalHarmonyAnalysis
+
+*Obsolete now - kept just for backup purposes - use version in root of this repo*
 Analysis of key of my played tracks
 
 ## Analysis of Spotify playlists
