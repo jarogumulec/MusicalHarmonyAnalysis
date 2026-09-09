@@ -12,10 +12,10 @@ library(tidyr)
 
 # Open data ----
 
-setwd("~/Library/CloudStorage/OneDrive-MUNI/Grafy Mapy/Hudba harmonie")
+setwd("~/LOCAL_ANALYSIS_DIR")  # set to the folder containing your Spotify exports
 
 #nase spolecne 4/2023
-data <- read_csv("23-04-16 - Spotify playlists/Lenka + jarogumulec.csv")
+data <- read_csv("23-04-16 - Spotify playlists/Shared playlist (collaborative).csv")
 # liked cca 2000 do dobna 23
 data <- read_csv("23-04-16 - Spotify playlists/Liked Songs.csv")
 

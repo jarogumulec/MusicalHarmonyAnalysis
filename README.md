@@ -193,6 +193,88 @@ Parameter:
 
 ---
 
+# 🎛️ Extended Feature Set (Analysis v2)
+
+The metrics above describe **loudness and general brightness**, which is not enough
+to tell electronic genres apart — many dance styles overlap on those axes. The second
+generation of the analyzer therefore adds features that capture **groove, timbre,
+vocal content and arrangement**, plus a learned **audio embedding**. These are
+genre-agnostic measurements: they describe *what a track sounds like*, so they stay
+useful for any style of music, not one particular scene.
+
+## Groove & rhythm
+How the beat is *placed*, not just how fast it is.
+
+| Parameter | Meaning |
+|-----------|---------|
+| `four_on_floor` | Share of low-end energy locked onto the beat grid. High → steady four-to-the-floor club tracks; low → breakbeat, downtempo, off-grid styles. |
+| `offbeat_index` | Energy on the "and" between beats in the mid range. High → skank / off-beat driven styles. |
+| `sub_bass_ratio` | Energy below ~60 Hz. Separates sub-heavy production (808-style, dub) from mid-bass tracks; complements `bass_ratio` (< 200 Hz). |
+| `low_mid_rumble` | Sustained, non-percussive energy around 100–200 Hz. High → rolled/drone low-end character. |
+| `syncopation` | Irregularity of the onset pattern. Low → straight grid-locked groove; high → swung, broken patterns. |
+| `swing` | Average offset of hits from the metrical grid. Quantifies "shuffle" feel. |
+
+## Timbre & space
+The colour and atmosphere a track sits in.
+
+| Parameter | Meaning |
+|-----------|---------|
+| `spectral_skewness`, `spectral_kurtosis` | Shape of the brightness distribution, beyond its average. Distinguishes "bright and spiky" from "warm and even" spectra with similar mean brightness. |
+| `spectral_flatness` | Noise-vs-tone ratio. High → airy/pad-heavy/textural; low → tonal, harmonic. |
+| `mid_harmonic_ratio` | Share of the mid-frequency band (300 Hz – 3 kHz, the vocal band) that is *tonal* rather than noisy/percussive. High → vocals, sustained melodic content; low → drum-driven instrumental texture. A cheap, model-free proxy for vocal/melodic presence. |
+
+## Structure & arrangement
+
+| Parameter | Meaning |
+|-----------|---------|
+| `dynamic_range` | Loudness spread across the track (95th vs 10th percentile of short-window RMS). High → long builds and drops; low → steady groove. |
+| `groove_stability` | Timing consistency of the detected beat grid. Low → machine-tight; high → loose or older/human recordings. |
+
+## Learned audio embedding (MERT)
+Hand-made features can only say so much: genres defined by their **groove**
+(techno, psytrance, dancehall) show up clearly in the metrics above, but genres
+defined by **timbre and scene** (synthpop vs. electroclash, one flavour of house
+vs. another) are nearly identical on those axes. For those, a **self-supervised
+music model (MERT-330M)** listens to each track and stores a numeric
+"fingerprint": a 768-dim mean vector describing the track's overall character,
+plus a 768-dim variability vector describing how much that character changes
+across the track (steady groove vs. build/drop arrangement).
+
+- Per track, 8 windows of 8 s are sampled evenly across the file — enough coverage
+  of intro/drop/break without embedding several minutes of redundancy.
+- Computed once per track and cached in `embeddings/`, so it costs nothing on re-runs;
+  the run is incremental and resumable (Ctrl-C any time, re-run continues).
+- Runs on Apple-silicon GPU acceleration (MPS); a ~1 400-track library takes roughly
+  2 hours with only mild CPU/RAM load.
+- The embedding is what the clustering uses by default; the hand-made metrics above
+  remain available as an optional, fully-interpretable feature set and for the table.
+
+## Clustering & exploration (v2)
+The earlier versions used **PCA** and **t-SNE**; both proved too coarse to separate
+similar dance genres. The v2 explorer uses:
+
+- **UMAP** – a dimensionality-reduction method that preserves *global* structure
+  better than t-SNE, so related groups stay near each other instead of fragmenting.
+- **HDBSCAN** – density-based clustering that **discovers the number of groups
+  automatically** and explicitly marks outliers as noise (no need to guess "K").
+- **Optional weak supervision from playlists** – if you supply playlists that
+  represent your own categories, tracks get their genre labels *automatically from
+  playlist membership* (a track in several playlists carries several labels —
+  multi-label by design). This is used to **colour the map and to train a tagger**,
+  not to force the clusters: unlabelled tracks are kept in the space on purpose, so
+  the map can reveal **categories you have not created yet**.
+
+### What you can do with it
+- **Find more like X** – nearest neighbours in embedding space, or rank the
+  unlabelled remainder by predicted probability for a chosen category.
+- **Discover beyond your playlists** – clusters with no strong playlist label are
+  candidate new categories, shown with their nearest example tracks so you can name them.
+- **Harmonic layer stays separate** – musical key/Camelot is kept as a *display*
+  option (colouring), deliberately **excluded from the clustering vector**, since
+  genre does not depend on key.
+
+---
+
 # 📈 Output Format  
 
 ## **Folder-Based Analysis**
@@ -218,7 +300,10 @@ This project uses an organized folder structure to separate input playlists, ana
 ```
 MusicalHarmonyAnalysis/
 ├── playlists_to_analyse/     # Input: Engine DJ playlists (CSV format)
+│   └── B_GENRE/              # Input: playlists used as genre labels (v2)
 ├── analysed_playlists/        # Output: MIR feature analysis results (CSV)
+├── embeddings/                # Output: cached audio embeddings (v2)
+├── clusters/                  # Output: clustering results & validation (v2)
 ├── analysis_output/           # Output: Visualizations (HTML, PNG)
 ├── music/                     # Audio files for analysis
 ├── .venv/                     # uv virtual environment
@@ -250,6 +335,30 @@ MusicalHarmonyAnalysis/
 - `plot_analysis.py` - Reads `analysis.csv`
 
 **Content:** CSV files with MIR features (RMS, spectral centroid, flux, etc.) for each track
+
+---
+
+### 📂 `embeddings/`  *(v2)*
+**Purpose:** Cached per-track MERT embeddings (mean + variability vectors)
+
+**Written by:** `embed_from_playlists.py` (incremental, resumable; refuses to mix
+tracks embedded with different settings via `embeddings_config.json`)
+
+**Read by:** `cluster_embeddings.py`
+
+**Content:** `embeddings_master.csv` - one row per unique track: file path,
+playlist metadata, `genre_hint` (for tracks present in `playlists_to_analyse/B_GENRE/`),
+and the embedding columns.
+
+---
+
+### 📂 `clusters/`  *(v2)*
+**Purpose:** Clustering results and validation
+
+**Written by:** `cluster_embeddings.py`
+
+**Content:** per-track cluster assignments with UMAP 2-D coordinates,
+per-genre centroid table, cluster x genre validation table, scatter plots.
 
 ---
 
@@ -382,7 +491,7 @@ python plot_from_playlist.py
 # → Select analysis CSV to visualize
 ```
 
-## **Interactive Clustering & Export**
+## **Interactive Clustering & Export (v1, DSP-only)**
 ```bash
 # Create interactive t-SNE clustering visualization with Camelot wheel
 python clustering_analysis.py
@@ -395,6 +504,21 @@ python clustering_analysis.py
 # • Filter tracks using search box or range filters (e.g., BPM: "120-130")
 # • Bidirectional filtering: plot ↔ table
 # • Export filtered selection as M3U playlist for iTunes/Engine DJ
+```
+
+## **Embedding Clustering (v2)**
+```bash
+# 1. Compute MERT embeddings for every unique track in playlists_to_analyse/
+uv run python embed_from_playlists.py            # resumable, ~2 h for full library
+uv run python embed_from_playlists.py --limit 20 # smoke test
+
+# 2. Cluster the embedding space and validate against genre playlists
+uv run python cluster_embeddings.py                          # UMAP + KMeans
+uv run python cluster_embeddings.py --method umap_hdbscan    # density clustering
+# → Reads from: embeddings/embeddings_master.csv
+#               analysed_playlists/analysis_*.csv   (merged on Title+Artist)
+#               playlists_to_analyse/B_GENRE/*.csv  (genre hints for validation)
+# → Writes to: clusters/ (per-track clusters, genre centroids, validation table, plots)
 ```
 
 ---

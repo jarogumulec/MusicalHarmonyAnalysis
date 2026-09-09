@@ -3,6 +3,10 @@ music
 *.csv
 *.html
 *.xml
+*.npz
+*.npy
+embeddings/
+clusters/
 .DS_Store
 __pycache__/
 *.pyc
@@ -14,3 +18,7 @@ apple2spotify/migration_plan.json
 apple2spotify/spotify_track_cache.json
 apple2spotify/sync_report.json
 apple2spotify/spotify_backups/
+# analysis outputs (reproducible, and may embed personal absolute paths)
+analysis_output/
+*.m3u
+*.mp3
