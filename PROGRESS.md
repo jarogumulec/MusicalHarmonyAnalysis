@@ -180,3 +180,29 @@ odlozil jsem si intentionally skipped, rychle noty left as TODO.
   ALAC/AIFF→mp3 via ffmpeg once (cached to `analysis_output/audio_cache`), with
   HTTP Range so seeking/progress bar work. JS routes to `/audio?p=<path>` over HTTP,
   falls back to `file://` for mp3 when opened from disk.
+
+## 2026-09-09 — README restructure + crates UI overhaul
+- README: folded the "Extended Feature Set (v2)" tables into the single
+  "Analyzed Audio Parameters" section (energy / rhythm & groove / timbre /
+  tonality at-a-glance table + detailed reference). Added **groove vs timbre**
+  MERT motivation (psy/techno → DSP catches it; electroclash/synthpop → needs MERT).
+  Merged Category-Based Grouping to include v2 metrics. TODO: removed Camelot
+  (done), DJ Energy Index (adds little), Advanced Visualization (done); kept
+  Transition Compatibility.
+- crates UI: removed the UMAP title + moved controls/help/export/player into a
+  right sidebar (frees vertical space, player shrunk into sidebar). Column header
+  tooltips = human interpretation. Added `onset_rate` column. **Rating now sorts**
+  lo→hi / hi→lo (was excluded from numeric set). Winsorized (IQR) the viridis
+  colour scale so offbeat-style outliers (max ~20 vs p95 ~1.6) don't crush the
+  gradient.
+
+## 2026-09-09 — crates: responsive plot, column checkboxes, more defaults
+- UMAP plot now constrained to the left column width (was overflowing over the
+  sidebar at first paint; `#plot` width:100% + `.plotly-graph-div` max-width:100%).
+- Column visibility is now a checkbox panel (sidebar "Columns"): 14 defaults shown
+  (added `attack_sharpness` back, `onset_rate` as "Rhythm"), 10 optional extras
+  hidden unless ticked (`percussive_ratio`, `hf_ratio`, `low_mid_rumble`,
+  `dynamic_range`, `swing`, `groove_stability`, `mid_harmonic_ratio`,
+  `spectral_flatness/skewness/kurtosis`). Verified headless: toggling reveals/hides
+  columns.
+- Sidebar widened 210->260px so the player's progress bar isn't crushed.

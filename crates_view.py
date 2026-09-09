@@ -42,20 +42,66 @@ ENGINE_DB = Path.home() / "Music/Engine Library/Database2/m.db"
 DSP_COLS = ["bpm", "four_on_floor", "sub_bass_ratio", "offbeat_index",
             "hf_ratio", "rms_mean", "bass_ratio", "syncopation"]
 
-# ---- curated table columns: (column, display label) ----
-# chosen as a blend of genre-separating power (F-stat) + DJ usefulness.
+# ---- default table columns (shown by default; the rest are optional, tickable) ----
+# (column, display label, human tooltip). chosen as a blend of genre-separating
+# power (F-stat) + DJ usefulness.
 TABLE_COLS = [
-    ("key", "Key"), ("rating_stars", "Rating"),
-    ("bpm", "BPM"), ("four_on_floor", "4x4"), ("offbeat_index", "Offbeat"),
-    ("bass_ratio", "Bass"), ("sub_bass_ratio", "SubBass"),
-    ("rms_mean", "RMS"), ("rms_std", "RMS var"),
-    ("flux_mean", "Energy"), ("centroid_mean", "Brightness"),
-    ("syncopation", "Sync"),
+    ("key", "Key", "Musical key in Camelot notation (square=minor, circle=major)"),
+    ("rating_stars", "Rating", "Your star rating from the Engine library (1-5)"),
+    ("bpm", "BPM", "Tempo (beats per minute)"),
+    ("four_on_floor", "4x4", "Steady 4/4 kick lock. High = club four-to-the-floor, low = breakbeat/off-grid"),
+    ("offbeat_index", "Offbeat", "Energy on the 'and' between beats (skank / off-beat styles)"),
+    ("onset_rate", "Rhythm", "Rhythmic density - transient events per second (groove intensity, e.g. busy 1/8 hats)"),
+    ("bass_ratio", "Bass", "Bass dominance below 200 Hz"),
+    ("sub_bass_ratio", "SubBass", "Sub energy below 60 Hz (808/dub vs mid-bass)"),
+    ("rms_mean", "RMS", "Average loudness energy of the waveform"),
+    ("rms_std", "RMS var", "Energy fluctuation over time = dynamic range (builds/drops vs steady)"),
+    ("flux_mean", "Flux", "Spectral change frame-to-frame: rhythmic/spiky vs steady"),
+    ("centroid_mean", "Brightness", "Brightness / clarity of the sound"),
+    ("syncopation", "Sync", "Irregularity of the beat pattern. Low = straight grid, high = swung/broken"),
+    ("attack_sharpness", "Attack", "Hardness of transient attacks (punchy kick vs smooth edges)"),
 ]
-NUMERIC_COLS = [c for c, _ in TABLE_COLS if c not in ("key", "rating_stars")]
 
-# columns eligible for viridis colouring (numeric)
-COLOR_NUMERIC = [c for c, _ in TABLE_COLS if c != "key"]
+# optional columns offered as tickable extras (hidden unless checked)
+EXTRA_COLS = [
+    ("percussive_ratio", "Perc", "Drum/transient share vs pads/harmonic content (HPSS)"),
+    ("hf_ratio", "HF", "Energy >= 6 kHz - hi-hat / shimmer layer"),
+    ("low_mid_rumble", "Rumble", "Sustained non-percussive 100-200 Hz low-end/roll"),
+    ("dynamic_range", "Dyn.range", "Loudness spread across track (builds/drops vs steady)"),
+    ("swing", "Swing", "Average offset of hits from the metrical grid (shuffle)"),
+    ("groove_stability", "GrooveStab", "Beat-grid timing consistency (machine-tight vs human/loose)"),
+    ("mid_harmonic_ratio", "VocalTone", "Tonal share of the vocal band 300Hz-3kHz (melody/vocal proxy)"),
+    ("spectral_flatness", "Flatness", "Noise-vs-tone ratio (airy/pad vs tonal)"),
+    ("spectral_skewness", "Skew", "Brightness-distribution shape (skew)"),
+    ("spectral_kurtosis", "Kurt", "Brightness-distribution shape (kurtosis / spikiness)"),
+]
+
+# full ordered column list (defaults first, then extras)
+ALL_COLS = TABLE_COLS + EXTRA_COLS
+DEFAULT_COL_IDS = {c for c, _, _ in TABLE_COLS}
+
+# numeric columns usable for viridis colouring (defaults + extras)
+COLOR_NUMERIC = [c for c, _, _ in ALL_COLS if c != "key"]
+
+# short human-readable interpretation per column (header tooltip)
+COL_TIPS = {c: tip for c, _, tip in ALL_COLS}
+
+# short human-readable interpretation for each column (header tooltip)
+COL_TIPS = {
+    "rating_stars": "Your star rating from the Engine library (1-5)",
+    "bpm": "Tempo (beats per minute)",
+    "four_on_floor": "Steady 4/4 kick lock. High = club four-to-the-floor, low = breakbeat/off-grid",
+    "offbeat_index": "Energy on the 'and' between beats (skank / off-beat styles)",
+    "onset_rate": "Rhythmic density - transient events per second (groove intensity)",
+    "bass_ratio": "Bass dominance below 200 Hz",
+    "sub_bass_ratio": "Sub energy below 60 Hz (808/dub vs mid-bass)",
+    "rms_mean": "Average loudness energy of the waveform",
+    "rms_std": "Energy fluctuation over time = dynamic range (builds/drops vs steady)",
+    "flux_mean": "Spectral change frame-to-frame: rhythmic/spiky vs steady",
+    "centroid_mean": "Brightness / clarity of the sound",
+    "syncopation": "Irregularity of the beat pattern. Low = straight grid, high = swung/broken",
+    "key": "Musical key in Camelot notation (square=minor, circle=major)",
+}
 
 # Camelot wheel (Key -> {major, minor} -> Camelot notation)
 CAMELOT = {
@@ -137,7 +183,7 @@ def load_intersection(top=None):
     ana = pd.concat(frames, ignore_index=True)
     ana["_k"] = ana["Title"].map(norm) + "|" + ana["Artist"].map(norm)
     ana = ana.drop_duplicates(subset="_k", keep="first")
-    need = [c for c, _ in TABLE_COLS] + DSP_COLS + ["mode"]
+    need = [c for c, _, _ in ALL_COLS] + DSP_COLS + ["mode"]
     need = list(dict.fromkeys([c for c in need if c != "rating_stars"]))
     emb = emb.merge(ana[["_k"] + need], on="_k", how="left")
     emb = emb.drop_duplicates(subset="file_path", keep="first")
@@ -234,11 +280,18 @@ def main():
     channels["genre"] = {"kind": "cat", "color": genre_colors,
                          "hover": df["genre_hint"].tolist()}
     for col in COLOR_NUMERIC:
-        label = dict(TABLE_COLS)[col]
+        label = next(lbl for c, lbl, _ in ALL_COLS if c == col)
         vals = df[col].astype(float).values
         finite = vals[~np.isnan(vals)]
-        cmin = float(np.nanmin(finite)) if finite.size else 0.0
-        cmax = float(np.nanmax(finite)) if finite.size else 1.0
+        # winsorize the colour scale so a few extreme outliers (e.g. offbeat
+        # max ~20 vs p95 ~1.6) don't crush the viridis range into one colour
+        if finite.size:
+            q1, q3 = np.percentile(finite, 25), np.percentile(finite, 75)
+            iqr = q3 - q1
+            cmin = float(q1 - 1.5 * iqr)
+            cmax = float(q3 + 1.5 * iqr)
+        else:
+            cmin, cmax = 0.0, 1.0
         if cmin == cmax:
             cmax = cmin + 1.0
         hov = []
@@ -267,17 +320,19 @@ def main():
         marker=dict(size=5, opacity=0.8, color=channels[default_mode]["color"]),
     ))
     fig.update_layout(
-        title=f"Crate Builder - combined MERT+DSP (DSP x{args.dsp_weight:g}) - {n} tracks",
-        template="plotly_dark", height=460, hovermode="closest",
+        title="",
+        template="plotly_dark", height=340, hovermode="closest",
         dragmode="select", selectdirection="any", showlegend=False,
-        margin=dict(l=10, r=10, t=45, b=10))
+        margin=dict(l=10, r=10, t=5, b=5))
     plot_html = pio.to_html(fig, include_plotlyjs="cdn", full_html=False)
 
     # ---- table ----
     thead_cells = ['<th class="playh"></th>', '<th class="nameh">Track</th>']
-    for col, label in TABLE_COLS:
-        cls = "numh" if col in NUMERIC_COLS else ""
-        thead_cells.append(f'<th class="{cls}" data-col="{col}">{label}</th>')
+    for col, label, tip in ALL_COLS:
+        thead_cells.append(
+            f'<th class="numh on" data-col="{col}"'
+            + (f' title="{tip}"' if tip else "")
+            + f'>{label}</th>')
     thead = "".join(thead_cells)
 
     rows = []
@@ -286,11 +341,11 @@ def main():
         nm = names[i].replace('"', "&quot;")
         r = (f'<tr data-i="{i}" data-track="{nm}" data-fp="{fp}">'
              f'<td class="playbtn">▶</td><td class="tname">{nm}</td>')
-        for col, label in TABLE_COLS:
+        for col, _, _ in ALL_COLS:
             if col == "key":
                 cam = camelots[i]
                 bg = keycolors[i]
-                r += f'<td class="keycell" style="background:{bg};color:#fff;font-weight:bold">{cam or "–"}</td>'
+                r += f'<td class="keycell" data-col="{col}" style="background:{bg};color:#fff;font-weight:bold">{cam or "–"}</td>'
             elif col == "rating_stars":
                 num = rating_num[i]
                 r += (f'<td class="num" data-col="{col}" data-num="{num}">{rating_str[i]}</td>')
@@ -301,12 +356,21 @@ def main():
         rows.append(r)
     tbody = "\n".join(rows)
 
-    # colour-mode dropdown options (no "(viridis)" text)
+    # colour-mode dropdown options (defaults + extras)
     opts = ["<option value=\"camelot\">Tonality</option>",
             "<option value=\"genre\">Genre</option>"]
     for col in COLOR_NUMERIC:
-        opts.append(f'<option value="{col}">{dict(TABLE_COLS)[col]}</option>')
+        label = next(lbl for c, lbl, _ in ALL_COLS if c == col)
+        opts.append(f'<option value="{col}">{label}</option>')
     opts_html = "".join(opts)
+
+    # column-checkbox markup (defaults on, extras off) for the "show cols" panel
+    def col_row_html(col, label, tip, checked):
+        chk = "checked" if checked else ""
+        return (f'<label class="ccol" title="{tip if tip else ""}">'
+                f'<input type="checkbox" data-col="{col}" {chk}> {label}</label>')
+    col_rows = [col_row_html(c, l, t, c in DEFAULT_COL_IDS) for c, l, t in ALL_COLS]
+    col_rows_html = "".join(col_rows)
 
     payload = {"channels": channels, "symbols": symbols, "camelot": camelots}
     # Browser JSON.parse rejects `NaN`/`Infinity` (it would kill the whole
@@ -319,6 +383,7 @@ def main():
     html = html.replace("__THEAD__", thead)
     html = html.replace("__TBODY__", tbody)
     html = html.replace("__OPTS__", opts_html)
+    html = html.replace("__COLROWS__", col_rows_html)
     html = html.replace("__PAYLOAD__", json.dumps(payload))
     html = html.replace("__COLORHL__", "Tonality | Genre | 4x4 | BPM | Rating | ...")
 
@@ -333,60 +398,99 @@ def main():
 HTML_TEMPLATE = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Crate Builder - combined</title>
 <style>
-body{font-family:Arial,sans-serif;margin:0 14px 110px 14px;background:#16161a;color:#ddd}
-h1{color:#fff;text-align:center;font-size:19px;margin:8px 0 2px}
-.sub{text-align:center;color:#888;font-size:11px;margin-bottom:6px}
-.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0}
-.controls label{color:#aaa;font-size:12px}
-.controls select,.controls input{padding:5px;border-radius:4px;border:none;background:#222;color:#ddd}
-.controls button{padding:6px 12px;font-weight:bold;border:none;border-radius:4px;cursor:pointer}
-#expM3U{background:#3498db;color:#fff}#expCSV{background:#27ae60;color:#fff}#expSel{background:#9b59b6;color:#fff}
-#clear{background:#555;color:#fff}
-#searchBox{width:200px}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{font-family:Arial,sans-serif;margin:0;background:#16161a;color:#ddd;overflow:hidden}
+#top{display:flex;gap:10px;padding:8px 10px;height:100%}
+#left{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:8px}
+#plot{flex:0 0 auto;width:100%;min-width:0;background:#101014;border:1px solid #26262c;border-radius:6px;overflow:hidden}
+#plot .plotly-graph-div{width:100%!important;max-width:100%!important}
+.scrolly{flex:1 1 auto;overflow:auto;border:1px solid #26262c;border-radius:6px}
 table{border-collapse:collapse;width:100%;font-size:10.5px;background:#1d1d22}
-th{background:#26303c;color:#fff;padding:4px 5px;position:sticky;top:0;cursor:pointer;font-size:10px;white-space:nowrap}
-th.numh input{width:46px;font-size:9px;padding:1px;border:none;border-radius:2px;background:#10151c;color:#ddd}
+th{background:#26303c;color:#fff;padding:4px 5px;position:sticky;top:0;cursor:pointer;font-size:10px;white-space:nowrap;border-bottom:1px solid #333}
+th.numh input{width:44px;font-size:9px;padding:1px;border:none;border-radius:2px;background:#10151c;color:#ddd;display:block;margin-top:2px}
 td{padding:3px 5px;border-bottom:1px solid #2a2a30;white-space:nowrap}
 tr.sel{background:#3a2f1f!important}
 tr.dim{opacity:.15}
 tr.playing td{outline:2px solid #6cf;outline-offset:-2px}
-.tname{max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.tname{max-width:260px;overflow:hidden;text-overflow:ellipsis}
 .playbtn{cursor:pointer;color:#6cf;text-align:center;font-size:11px}
 .keycell{text-align:center}
-.scrolly{overflow:auto;max-height:46vh;border:1px solid #2a2a30}
-.scrolly thead th{position:sticky;top:0;z-index:2}
-#audioBar{position:fixed;left:0;right:0;bottom:0;background:#101014;padding:8px 12px;
-  display:flex;gap:10px;align-items:center;z-index:50;border-top:1px solid #333}
-#audioBar audio{flex:1}
-#nowplaying{max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
-#count{color:#888;font-size:12px}
+#right{flex:0 0 260px;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+.panel{background:#101014;border:1px solid #26262c;border-radius:6px;padding:9px}
+.panel h4{margin:0 0 7px;font-size:11px;color:#9db0c8;text-transform:uppercase;letter-spacing:.4px}
+.ctl{display:block;width:100%;padding:5px;margin:3px 0;border-radius:4px;border:none;background:#222;color:#ddd;font-size:12px}
+#colList{max-height:180px;overflow-y:auto}
+.ccol{display:block;font-size:11.5px;color:#c6c6c6;padding:2px 0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ccol:hover{color:#fff}
+.ccol input{vertical-align:middle;margin-right:5px;accent-color:#3498db}
+.ctl.btn{font-weight:bold;cursor:pointer;text-align:center}
+#expSel{background:#9b59b6;color:#fff}
+#expM3U{background:#3498db;color:#fff}
+#expCSV{background:#27ae60;color:#fff}
+#clear{background:#555;color:#fff}
+#searchBox{width:100%}
+.help{font-size:11px;color:#9aa;line-height:1.5}
+#count{color:#8ac;font-size:12px;font-weight:bold}
+#hp{font-size:11px;color:#888;margin-top:2px;word-break:break-word}
+.player{display:flex;flex-direction:column;gap:6px}
+.player audio{width:100%}
+#nowplaying{font-size:11px;color:#8ac;min-height:14px;word-break:break-all}
+.playrow{display:flex;align-items:center;gap:6px}
+.playrow button{width:34px;height:28px;border:none;border-radius:4px;background:#26303c;color:#fff;cursor:pointer;font-size:13px}
 </style></head><body>
-<h1>Crate Builder — combined MERT + DSP</h1>
-<div class="sub">Lasso selects tracks → table highlights → Export. Click a point or ▶ to play.
-Hover shows the currently selected colour parameter. Column filters: min-max range hides rows + dims the cloud.</div>
+<div id="top">
+  <div id="left">
+    <div id="plot">__PLOT__</div>
+    <div class="scrolly"><table id="trackTable">
+      <thead><tr>__THEAD__</tr></thead>
+      <tbody>__TBODY__</tbody></table></div>
+  </div>
 
-<div class="controls">
-  <label>Color by</label>
-  <select id="colorMode">__OPTS__</select>
-  <input id="searchBox" placeholder="search track/key...">
-  <button id="expSel" onclick="exportSel()">⬇ selection M3U</button>
-  <button id="expM3U" onclick="exportM3U()">⬇ all visible M3U</button>
-  <button id="expCSV" onclick="exportCSV()">⬇ visible CSV</button>
-  <button id="clear" onclick="clearSel()">✕ clear</button>
-  <span id="count"></span>
-</div>
+  <div id="right">
+    <div class="panel">
+      <h4>Color by</h4>
+      <select id="colorMode" class="ctl">__OPTS__</select>
+      <div id="hp">Hover a point or a row. Column filters: min-max range.</div>
+    </div>
 
-<div id="plot">__PLOT__</div>
+    <div class="panel">
+      <h4>Find</h4>
+      <input id="searchBox" class="ctl" placeholder="search track / key...">
+      <button id="clear" class="ctl btn">✕ clear selection</button>
+      <div id="count" class="ctl"></div>
+    </div>
 
-<div class="scrolly"><table id="trackTable">
-<thead><tr>__THEAD__</tr></thead>
-<tbody>__TBODY__</tbody></table></div>
+    <div class="panel">
+      <h4>Columns</h4>
+      <div id="colList">__COLROWS__</div>
+    </div>
 
-<div id="audioBar">
-  <span id="nowplaying">—</span>
-  <button onclick="stepPlay(-1)" style="cursor:pointer">⏮</button>
-  <audio id="aud" controls></audio>
-  <button onclick="stepPlay(1)" style="cursor:pointer">⏭</button>
+    <div class="panel">
+      <h4>Export</h4>
+      <button id="expSel" class="ctl btn" onclick="exportSel()">⬇ selection M3U</button>
+      <button id="expM3U" class="ctl btn" onclick="exportM3U()">⬇ all visible M3U</button>
+      <button id="expCSV" class="ctl btn" onclick="exportCSV()">⬇ visible CSV</button>
+    </div>
+
+    <div class="panel">
+      <h4>Player</h4>
+      <div class="player">
+        <span id="nowplaying">—</span>
+        <audio id="aud" controls></audio>
+        <div class="playrow">
+          <button onclick="stepPlay(-1)">⏮</button>
+          <button onclick="stepPlay(1)">⏭</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel help">
+      Lasso/box over the map selects tracks → table highlights them.
+      Click a point or ▶ to play. Hover shows the selected colour parameter.<br>
+      Column header tooltip explains each metric.
+    </div>
+  </div>
 </div>
 
 <script id="payload" type="application/json">__PAYLOAD__</script>
@@ -399,6 +503,30 @@ var curMode = 'camelot';
 var TRACKS = [];                // {i, row}
 Array.prototype.forEach.call(document.querySelectorAll('#trackTable tbody tr'),
   function(r){ r.dataset.ni=Number(r.dataset.i); TRACKS.push({i:Number(r.dataset.i), row:r}); });
+
+/* ---------- column visibility (checkboxes) ---------- */
+function applyCols(){
+  // which columns are checked
+  var checked={};
+  document.querySelectorAll('#colList input[type=checkbox]').forEach(function(cb){
+    checked[cb.getAttribute('data-col')]=cb.checked;
+  });
+  // toggle the 2nd+ header cells and the matching body cell in every row
+  var ths=document.querySelectorAll('#trackTable thead th[data-col]');
+  ths.forEach(function(th){
+    var col=th.getAttribute('data-col');
+    var on=checked[col]!==false;
+    th.style.display=on?'':'none';
+    TRACKS.forEach(function(t){
+      var td=t.row.querySelector('td[data-col="'+col+'"]');
+      if(td) td.style.display=on?'':'none';
+    });
+  });
+}
+document.querySelectorAll('#colList input[type=checkbox]').forEach(function(cb){
+  cb.addEventListener('change', applyCols);
+});
+applyCols();
 
 /* ---------- colour mode ---------- */
 function applyMode(mode){
