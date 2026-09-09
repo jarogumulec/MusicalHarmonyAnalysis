@@ -323,8 +323,9 @@ def main():
         title="",
         template="plotly_dark", height=340, hovermode="closest",
         dragmode="select", selectdirection="any", showlegend=False,
-        margin=dict(l=10, r=10, t=5, b=5))
-    plot_html = pio.to_html(fig, include_plotlyjs="cdn", full_html=False)
+        autosize=True, margin=dict(l=10, r=10, t=5, b=5))
+    plot_html = pio.to_html(fig, include_plotlyjs="cdn", full_html=False,
+                            config={"responsive": True})
 
     # ---- table ----
     thead_cells = ['<th class="playh"></th>', '<th class="nameh">Track</th>']
@@ -403,8 +404,8 @@ html,body{height:100%}
 body{font-family:Arial,sans-serif;margin:0;background:#16161a;color:#ddd;overflow:hidden}
 #top{display:flex;gap:10px;padding:8px 10px;height:100%}
 #left{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:8px}
-#plot{flex:0 0 auto;width:100%;min-width:0;background:#101014;border:1px solid #26262c;border-radius:6px;overflow:hidden}
-#plot .plotly-graph-div{width:100%!important;max-width:100%!important}
+#plot{flex:0 0 auto;width:100%;min-width:0;max-width:100%;background:#101014;border:1px solid #26262c;border-radius:6px;overflow:hidden}
+#plot .plotly-graph-div{width:100%!important;max-width:100%!important;left:0!important}
 .scrolly{flex:1 1 auto;overflow:auto;border:1px solid #26262c;border-radius:6px}
 table{border-collapse:collapse;width:100%;font-size:10.5px;background:#1d1d22}
 th{background:#26303c;color:#fff;padding:4px 5px;position:sticky;top:0;cursor:pointer;font-size:10px;white-space:nowrap;border-bottom:1px solid #333}
@@ -433,11 +434,13 @@ tr.playing td{outline:2px solid #6cf;outline-offset:-2px}
 .help{font-size:11px;color:#9aa;line-height:1.5}
 #count{color:#8ac;font-size:12px;font-weight:bold}
 #hp{font-size:11px;color:#888;margin-top:2px;word-break:break-word}
-.player{display:flex;flex-direction:column;gap:6px}
-.player audio{width:100%}
+.player{display:flex;flex-direction:column;gap:7px}
+#seekbar{width:100%;accent-color:#3498db;cursor:pointer}
+.ptime{display:flex;justify-content:space-between;font-size:10.5px;color:#8ac}
 #nowplaying{font-size:11px;color:#8ac;min-height:14px;word-break:break-all}
-.playrow{display:flex;align-items:center;gap:6px}
-.playrow button{width:34px;height:28px;border:none;border-radius:4px;background:#26303c;color:#fff;cursor:pointer;font-size:13px}
+.playrow{display:flex;gap:6px}
+.playrow button{flex:1;height:30px;border:none;border-radius:4px;background:#26303c;color:#fff;cursor:pointer;font-size:13px}
+#playBtn{background:#26303c}
 </style></head><body>
 <div id="top">
   <div id="left">
@@ -477,7 +480,10 @@ tr.playing td{outline:2px solid #6cf;outline-offset:-2px}
       <h4>Player</h4>
       <div class="player">
         <span id="nowplaying">—</span>
-        <audio id="aud" controls></audio>
+        <audio id="aud" preload="metadata" style="display:none"></audio>
+        <button id="playBtn" class="ctl btn" style="background:#26303c" onclick="togglePlay()">▶ Play</button>
+        <input id="seekbar" type="range" min="0" max="100" value="0" oninput="seekTo(event)">
+        <div class="ptime"><span id="ctime">0:00</span><span id="dtime">0:00</span></div>
         <div class="playrow">
           <button onclick="stepPlay(-1)">⏮</button>
           <button onclick="stepPlay(1)">⏭</button>
@@ -593,11 +599,40 @@ function audioURL(fp){
   if(IS_HTTP){ return 'audio?p='+encodeURIComponent(fp); }
   return 'file://'+fp;
 }
+/* custom (no native 3-dot menu/volume) player */
+var seekDragging=false;
+function togglePlay(){
+  if(!audio.src){ if(TRACKS.length) playIndex(TRACKS[0].i); return; }
+  if(audio.paused){ audio.play(); updatePlayBtn(); } else { audio.pause(); updatePlayBtn(); }
+}
+function updatePlayBtn(){
+  var b=document.getElementById('playBtn');
+  b.textContent = audio.paused ? '▶ Play' : '❚❚ Pause';
+}
+function seekTo(ev){
+  if(!audio.duration) return;
+  var p=parseFloat(ev.target.value)/100;
+  audio.currentTime = p*audio.duration;
+}
+function fmtTime(s){ if(isNaN(s)) return '0:00'; var m=Math.floor(s/60), ss=Math.floor(s%60); return m+':'+(ss<10?'0':'')+ss; }
+audio.addEventListener('timeupdate', function(){
+  if(!audio.duration) return;
+  var pct=audio.currentTime/audio.duration*100;
+  if(!seekDragging) document.getElementById('seekbar').value=pct;
+  document.getElementById('ctime').textContent=fmtTime(audio.currentTime);
+  document.getElementById('dtime').textContent=fmtTime(audio.duration);
+  updatePlayBtn();
+});
+audio.addEventListener('ended', function(){ stepPlay(1); });
+document.getElementById('seekbar').addEventListener('input', function(){ seekDragging=true; });
+document.getElementById('seekbar').addEventListener('change', function(){ seekDragging=false; });
+
 function playIndex(i){
   var t = TRACKS[i]; if(!t) return;
   var fp = t.row.getAttribute('data-fp');
   audio.src = audioURL(fp);
   audio.play();
+  updatePlayBtn();
   document.getElementById('nowplaying').textContent = t.row.getAttribute('data-track');
   TRACKS.forEach(function(x){ x.row.classList.remove('playing'); });
   t.row.classList.add('playing');
@@ -730,6 +765,16 @@ function updateCount(){
   document.getElementById('count').textContent = vis+' / '+TRACKS.length+' visible'+(sel.size? (' · '+sel.size+' selected'):'');
 }
 applyMode(curMode);
+
+/* The plot is baked in at full content width before the layout constrains it,
+   so re-measure it against the real container and let Plotly build a matching
+   viewBox (otherwise the SVG keeps its full width and the right part clips). */
+function resizePlot(){ if(window.Plotly && plotDiv) Plotly.Plots.resize(plotDiv); }
+window.addEventListener('load', resizePlot);
+window.addEventListener('resize', resizePlot);
+/* also after fonts/layout settle */
+setTimeout(resizePlot, 100);
+setTimeout(resizePlot, 500);
 </script>
 </body></html>
 """
